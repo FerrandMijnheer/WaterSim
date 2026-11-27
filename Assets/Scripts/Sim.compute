@@ -1,14 +1,190 @@
-// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel CalculateDensities
+#pragma kernel CalculatePressures
 #pragma kernel CSMain
 
-// Create a RenderTexture with enableRandomWrite flag and set it
-// with cs.SetTexture
-RWTexture2D<float4> Result;
-
-[numthreads(8,8,1)]
-void CSMain (uint3 id : SV_DispatchThreadID)
+struct Particle
 {
-    // TODO: insert actual code here!
+    float3 position;
+    float3 velocity;
+};
 
-    Result[id.xy] = float4(id.x & id.y, (id.x & 15)/15.0, (id.y & 15)/15.0, 0.0);
+RWStructuredBuffer<Particle> _Particles;
+StructuredBuffer<float> _Masses;
+RWStructuredBuffer<float> _Pressures;
+RWStructuredBuffer<float> _Densities;
+int _ParticleCount;
+float _DeltaTime;
+float _StandardDensity;
+float _kStiffness;
+float PI = 3.1415;
+float h;
+
+float3 _BoundsMin;
+float3 _BoundsMax;
+float _BoundaryDamping;
+float _ParticleRadius;
+
+float g;
+
+float poly6WeighingFunction(float r, float h)
+{
+    if (r < 0 || r > h || h <= 0)
+        return 0;
+
+    return (315.0 / (64.0 * PI * pow(h, 9.0))) * pow(h * h - r * r, 3.0);
+}
+
+float pressureWeighingFunction(float r, float h)
+{
+    if (r < 0 || r > h || h <= 0)
+        return 0;
+
+    return (15 / (PI * pow(h, 6.0f))) * pow((h - r), 3);
+}
+
+float pressureWeighingFunctionDerivative(float r, float h)
+{
+    if (r >= h || h <= 0)
+        return 0;
+
+    return -(45.0 / (PI * pow(h, 6.0))) * pow(h - r, 2.0);
+}
+
+float3 pressureWeighingFunctionGradient(float3 displacement, float h)
+{
+    float r = length(displacement);
+
+    if (r <= 0.000001 || r >= h || h <= 0)
+        return float3(0, 0, 0);
+
+    float derivative = -(45.0 / (PI * pow(h, 6.0)))
+        * pow(h - r, 2.0);
+
+    return derivative * (displacement / r);
+}
+
+float calculateDensityAtParticle(int particleID)
+{
+    float total = 0.0f;
+    Particle i = _Particles[particleID];
+    for (int j = 0; j < _ParticleCount; j++)
+    {
+        Particle jParticle = _Particles[j];
+        float displacement = length(i.position - jParticle.position);
+        float r = length(displacement);
+
+        float result = _Masses[j] * poly6WeighingFunction(r, h);
+        total += result;
+    }
+    
+    return total;
+}
+
+float calculatePressureAtParticleLinear(int particleID)
+{
+    return _kStiffness * (_Densities[particleID] - _StandardDensity);
+}
+
+float3 calculatePressureGradient(int particleID)
+{
+    float3 total = float3(0, 0, 0);
+    Particle i = _Particles[particleID];
+    for (int j = 0; j < _ParticleCount; j++)
+    {
+        Particle jParticle = _Particles[j];
+        float3 displacement = i.position - jParticle.position;
+
+        float density = _Densities[j];
+
+        if (density <= 0.000001)
+            continue;
+
+        float3 result = _Masses[j] * (_Pressures[j] / density)
+            * pressureWeighingFunctionGradient(displacement, h);
+
+        total += result;
+    }
+
+    return total;
+}
+
+[numthreads(64,1,1)]
+void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _ParticleCount) return;
+    
+    Particle p = _Particles[id.x];
+    float mass = _Masses[id.x];
+
+    float3 minBounds = _BoundsMin + _ParticleRadius;
+    float3 maxBounds = _BoundsMax - _ParticleRadius;
+
+    float3 resultantForce = float3(0, 0, 0);
+
+    float3 gravityForce = float3(0, -mass * g, 0);
+    resultantForce += gravityForce;
+
+    float3 pressureGradient = calculatePressureGradient(id.x);
+    float3 pressureForce = -pressureGradient;
+    resultantForce += pressureForce;
+
+    float3 acceleration = resultantForce / mass;
+    p.velocity += acceleration * _DeltaTime;
+    p.position += p.velocity * _DeltaTime;
+
+    // X axis
+    if (p.position.x < minBounds.x)
+    {
+        p.position.x = minBounds.x;
+        p.velocity.x = abs(p.velocity.x) * _BoundaryDamping;
+    }
+    else if (p.position.x > maxBounds.x)
+    {
+        p.position.x = maxBounds.x;
+        p.velocity.x = -abs(p.velocity.x) * _BoundaryDamping;
+    }
+
+    // Y axis
+    if (p.position.y < minBounds.y)
+    {
+        p.position.y = minBounds.y;
+        p.velocity.y = abs(p.velocity.y) * _BoundaryDamping;
+    }
+    else if (p.position.y > maxBounds.y)
+    {
+        p.position.y = maxBounds.y;
+        p.velocity.y = -abs(p.velocity.y) * _BoundaryDamping;
+    }
+
+    // Z axis
+    if (p.position.z < minBounds.z)
+    {
+        p.position.z = minBounds.z;
+        p.velocity.z = abs(p.velocity.z) * _BoundaryDamping;
+    }
+    else if (p.position.z > maxBounds.z)
+    {
+        p.position.z = maxBounds.z;
+        p.velocity.z = -abs(p.velocity.z) * _BoundaryDamping;
+    }
+
+    _Particles[id.x] = p;
+}
+
+[numthreads(64, 1, 1)]
+void CalculateDensities(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _ParticleCount)
+        return;
+
+    _Densities[id.x] = calculateDensityAtParticle(id.x);
+}
+
+[numthreads(64, 1, 1)]
+void CalculatePressures(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _ParticleCount)
+        return;
+
+    _Pressures[id.x] = calculatePressureAtParticleLinear(id.x);
 }
