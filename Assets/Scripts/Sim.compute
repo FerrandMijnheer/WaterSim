@@ -16,7 +16,7 @@ int _ParticleCount;
 float _DeltaTime;
 float _StandardDensity;
 float _kStiffness;
-float PI = 3.1415;
+static const float PI = 3.1415;
 float h;
 
 float3 _BoundsMin;

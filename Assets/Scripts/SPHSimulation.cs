@@ -60,6 +60,8 @@ public class SPHSimulation : MonoBehaviour
         computeShader.SetFloat("_StandardDensity", standardDensity);
         computeShader.SetFloat("_kStiffness", kStiffness);
         computeShader.SetFloat("h",hSmoothingRadius);
+        computeShader.SetInt("_ParticleCount", particleCount);
+        computeShader.SetFloat("g", g);
 
         computeShader.Dispatch(densityKernel, groups, 1, 1);
         computeShader.Dispatch(pressureKernel, groups, 1, 1);
@@ -205,10 +207,6 @@ public class SPHSimulation : MonoBehaviour
         );
         computeShader.SetBuffer(kernel, "_Pressures", particlePressuresBuffer);
         computeShader.SetBuffer(kernel, "_Densities", particleDensitiesBuffer);
-        
-        computeShader.SetInt("_ParticleCount", particleCount);
-        computeShader.SetFloat("g", g);
-        
     }
     
     private void OnDrawGizmos()
