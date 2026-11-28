@@ -97,6 +97,10 @@ float3 calculatePressureGradient(int particleID)
 
     for (int j = 0; j < _ParticleCount; j++)
     {
+        // Skip self-interaction
+        if (j == particleID)
+            continue;
+
         Particle particle_j = _ParticlesRead[j];
 
         float density = _Densities[j];
@@ -106,9 +110,16 @@ float3 calculatePressureGradient(int particleID)
 
         float3 displacement = particle.position - particle_j.position;
 
-        float3 gradient = pressureWeighingFunctionGradient(
-            displacement, h
-        );
+        float rSq = dot(displacement, displacement);
+
+        if (rSq >= h * h || rSq <= 1e-12)
+            continue;
+
+        float r = sqrt(rSq);
+
+        float3 gradient =
+            pressureWeighingFunctionDerivative(r, h)
+            * (displacement / r);
 
         total += _Masses[j]
             * (_Pressures[j] / density)

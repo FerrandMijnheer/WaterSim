@@ -470,13 +470,14 @@ MonoBehaviour:
   kStiffness: 1
   hSmoothingRadius: 0.4
   timeMultiplier: 1
+  simulationSubsteps: 8
+  mass: 8
   boundarySize: {x: 5, y: 2, z: 2}
   boundaryOffset: {x: 0, y: 1, z: 0}
-  boundaryDamping: 1
+  boundaryDamping: 0.399
   sphereMesh: {fileID: 10207, guid: 0000000000000000e000000000000000, type: 0}
   particleMaterial: {fileID: 2100000, guid: 2238bc6dfe5f86e4c965e906860c41a7, type: 2}
   particleDiameter: 0.05
-  simulationSubsteps: 8
 --- !u!4 &1182129202
 Transform:
   m_ObjectHideFlags: 0

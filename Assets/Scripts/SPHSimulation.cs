@@ -4,7 +4,7 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-public class SPHSimulation : MonoBehaviour
+public class SphSimulation : MonoBehaviour
 {
     [Header("Simulation")]
     [SerializeField] private ComputeShader computeShader;
@@ -19,9 +19,10 @@ public class SPHSimulation : MonoBehaviour
     [SerializeField, Range(1, 16)]
     private int simulationSubsteps = 8;
 
+    [SerializeField] private float mass;
+
     [Header("Boundary")]
-    [SerializeField] private Vector3 boundarySize =
-        new Vector3(10f, 10f, 10f);
+    [SerializeField] private Vector3 boundarySize = new(10f, 10f, 10f);
 
     [SerializeField] private Vector3 boundaryOffset =
         Vector3.zero;
@@ -35,31 +36,31 @@ public class SPHSimulation : MonoBehaviour
     [SerializeField] private float particleDiameter = 0.1f;
 
     // Particle buffers
-    private ComputeBuffer particleBufferA;
-    private ComputeBuffer particleBufferB;
+    private ComputeBuffer _particleBufferA;
+    private ComputeBuffer _particleBufferB;
 
     // Current read/write buffers
-    private ComputeBuffer readBuffer;
-    private ComputeBuffer writeBuffer;
+    private ComputeBuffer _readBuffer;
+    private ComputeBuffer _writeBuffer;
 
     // Other simulation buffers
-    private ComputeBuffer particleMassesBuffer;
-    private ComputeBuffer particlePressuresBuffer;
-    private ComputeBuffer particleDensitiesBuffer;
+    private ComputeBuffer _particleMassesBuffer;
+    private ComputeBuffer _particlePressuresBuffer;
+    private ComputeBuffer _particleDensitiesBuffer;
 
     // Compute kernels
-    private int kernel;
-    private int pressureKernel;
-    private int densityKernel;
+    private int _kernel;
+    private int _pressureKernel;
+    private int _densityKernel;
 
     // Dispatch group counts
-    private int kernelGroups;
-    private int pressureGroups;
-    private int densityGroups;
+    private int _kernelGroups;
+    private int _pressureGroups;
+    private int _densityGroups;
 
-    private MaterialPropertyBlock renderProperties;
+    private MaterialPropertyBlock _renderProperties;
 
-    private bool readbackPending;
+    private bool _readbackPending;
 
     private Vector3 BoundaryCenter =>
         transform.position + boundaryOffset;
@@ -94,18 +95,18 @@ public class SPHSimulation : MonoBehaviour
         }
 
         // Find compute kernels
-        kernel = computeShader.FindKernel("CSMain");
-        pressureKernel = computeShader.FindKernel("CalculatePressures");
-        densityKernel = computeShader.FindKernel("CalculateDensities");
+        _kernel = computeShader.FindKernel("CSMain");
+        _pressureKernel = computeShader.FindKernel("CalculatePressures");
+        _densityKernel = computeShader.FindKernel("CalculateDensities");
 
         InitializeParticles();
 
         // Get the correct dispatch group counts
-        kernelGroups = GetDispatchGroups(kernel);
-        pressureGroups = GetDispatchGroups(pressureKernel);
-        densityGroups = GetDispatchGroups(densityKernel);
+        _kernelGroups = GetDispatchGroups(_kernel);
+        _pressureGroups = GetDispatchGroups(_pressureKernel);
+        _densityGroups = GetDispatchGroups(_densityKernel);
 
-        renderProperties = new MaterialPropertyBlock();
+        _renderProperties = new MaterialPropertyBlock();
     }
 
     private int GetDispatchGroups(int kernelIndex)
@@ -125,7 +126,7 @@ public class SPHSimulation : MonoBehaviour
 
     private void Update()
     {
-        if (readBuffer == null || writeBuffer == null)
+        if (_readBuffer == null || _writeBuffer == null)
             return;
 
         float dt = Time.deltaTime * timeMultiplier /
@@ -139,24 +140,24 @@ public class SPHSimulation : MonoBehaviour
             BindSimulationBuffers();
 
             computeShader.Dispatch(
-                densityKernel, densityGroups, 1, 1
+                _densityKernel, _densityGroups, 1, 1
             );
 
             computeShader.Dispatch(
-                pressureKernel, pressureGroups, 1, 1
+                _pressureKernel, _pressureGroups, 1, 1
             );
 
             computeShader.Dispatch(
-                kernel, kernelGroups, 1, 1
+                _kernel, _kernelGroups, 1, 1
             );
 
             SwapParticleBuffers();
         }
 
-        if (logParticles && !readbackPending)
+        if (logParticles && !_readbackPending)
         {
-            readbackPending = true;
-            AsyncGPUReadback.Request(readBuffer, ReadParticles);
+            _readbackPending = true;
+            AsyncGPUReadback.Request(_readBuffer, ReadParticles);
         }
 
         RenderParticles();
@@ -187,51 +188,51 @@ public class SPHSimulation : MonoBehaviour
     {
         // Density kernel
         computeShader.SetBuffer(
-            densityKernel, "_ParticlesRead", readBuffer
+            _densityKernel, "_ParticlesRead", _readBuffer
         );
 
         computeShader.SetBuffer(
-            densityKernel, "_Masses", particleMassesBuffer
+            _densityKernel, "_Masses", _particleMassesBuffer
         );
 
         computeShader.SetBuffer(
-            densityKernel, "_Densities", particleDensitiesBuffer
+            _densityKernel, "_Densities", _particleDensitiesBuffer
         );
 
         // Pressure kernel
         computeShader.SetBuffer(
-            pressureKernel, "_Densities", particleDensitiesBuffer
+            _pressureKernel, "_Densities", _particleDensitiesBuffer
         );
 
         computeShader.SetBuffer(
-            pressureKernel, "_Pressures", particlePressuresBuffer
+            _pressureKernel, "_Pressures", _particlePressuresBuffer
         );
 
         // Main kernel
         computeShader.SetBuffer(
-            kernel, "_ParticlesRead", readBuffer
+            _kernel, "_ParticlesRead", _readBuffer
         );
 
         computeShader.SetBuffer(
-            kernel, "_ParticlesWrite", writeBuffer
+            _kernel, "_ParticlesWrite", _writeBuffer
         );
 
         computeShader.SetBuffer(
-            kernel, "_Masses", particleMassesBuffer
+            _kernel, "_Masses", _particleMassesBuffer
         );
 
         computeShader.SetBuffer(
-            kernel, "_Pressures", particlePressuresBuffer
+            _kernel, "_Pressures", _particlePressuresBuffer
         );
 
         computeShader.SetBuffer(
-            kernel, "_Densities", particleDensitiesBuffer
+            _kernel, "_Densities", _particleDensitiesBuffer
         );
     }
 
     private void SwapParticleBuffers()
     {
-        (readBuffer, writeBuffer) = (writeBuffer, readBuffer);
+        (_readBuffer, _writeBuffer) = (_writeBuffer, _readBuffer);
     }
 
     private void RenderParticles()
@@ -240,9 +241,9 @@ public class SPHSimulation : MonoBehaviour
             return;
 
         // Always render from the newest particle buffer
-        renderProperties.SetBuffer("_Particles", readBuffer);
+        _renderProperties.SetBuffer("_Particles", _readBuffer);
 
-        renderProperties.SetFloat(
+        _renderProperties.SetFloat(
             "_ParticleDiameter",
             particleDiameter
         );
@@ -254,7 +255,7 @@ public class SPHSimulation : MonoBehaviour
                 boundarySize + Vector3.one * particleDiameter * 2f
             ),
 
-            matProps = renderProperties
+            matProps = _renderProperties
         };
 
         Graphics.RenderMeshPrimitives(
@@ -267,7 +268,7 @@ public class SPHSimulation : MonoBehaviour
 
     private void ReadParticles(AsyncGPUReadbackRequest request)
     {
-        readbackPending = false;
+        _readbackPending = false;
 
         if (request.hasError)
         {
@@ -317,46 +318,46 @@ public class SPHSimulation : MonoBehaviour
         int particleStride = Marshal.SizeOf<Particle>();
 
         // Create both particle buffers
-        particleBufferA = new ComputeBuffer(
+        _particleBufferA = new ComputeBuffer(
             particleCount,
             particleStride
         );
 
-        particleBufferB = new ComputeBuffer(
+        _particleBufferB = new ComputeBuffer(
             particleCount,
             particleStride
         );
 
         // Initialize both buffers with identical particle data
-        particleBufferA.SetData(particles);
-        particleBufferB.SetData(particles);
+        _particleBufferA.SetData(particles);
+        _particleBufferB.SetData(particles);
 
         // Start with A as read and B as write
-        readBuffer = particleBufferA;
-        writeBuffer = particleBufferB;
+        _readBuffer = _particleBufferA;
+        _writeBuffer = _particleBufferB;
 
         // Initialize particle masses
         float[] masses = new float[particleCount];
 
         for (int i = 0; i < particleCount; i++)
         {
-            masses[i] = 1f;
+            masses[i] = mass;
         }
 
-        particleMassesBuffer = new ComputeBuffer(
+        _particleMassesBuffer = new ComputeBuffer(
             particleCount,
             sizeof(float)
         );
 
-        particleMassesBuffer.SetData(masses);
+        _particleMassesBuffer.SetData(masses);
 
         // Initialize pressure and density buffers
-        particlePressuresBuffer = new ComputeBuffer(
+        _particlePressuresBuffer = new ComputeBuffer(
             particleCount,
             sizeof(float)
         );
 
-        particleDensitiesBuffer = new ComputeBuffer(
+        _particleDensitiesBuffer = new ComputeBuffer(
             particleCount,
             sizeof(float)
         );
@@ -364,8 +365,8 @@ public class SPHSimulation : MonoBehaviour
         float[] pressures = new float[particleCount];
         float[] densities = new float[particleCount];
 
-        particlePressuresBuffer.SetData(pressures);
-        particleDensitiesBuffer.SetData(densities);
+        _particlePressuresBuffer.SetData(pressures);
+        _particleDensitiesBuffer.SetData(densities);
     }
 
     private void OnDrawGizmos()
@@ -380,15 +381,15 @@ public class SPHSimulation : MonoBehaviour
 
     private void OnDestroy()
     {
-        ReleaseBuffer(ref particleBufferA);
-        ReleaseBuffer(ref particleBufferB);
+        ReleaseBuffer(ref _particleBufferA);
+        ReleaseBuffer(ref _particleBufferB);
 
-        ReleaseBuffer(ref particleMassesBuffer);
-        ReleaseBuffer(ref particlePressuresBuffer);
-        ReleaseBuffer(ref particleDensitiesBuffer);
+        ReleaseBuffer(ref _particleMassesBuffer);
+        ReleaseBuffer(ref _particlePressuresBuffer);
+        ReleaseBuffer(ref _particleDensitiesBuffer);
 
-        readBuffer = null;
-        writeBuffer = null;
+        _readBuffer = null;
+        _writeBuffer = null;
     }
 
     private static void ReleaseBuffer(ref ComputeBuffer buffer)
