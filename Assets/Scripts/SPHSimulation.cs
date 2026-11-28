@@ -15,6 +15,7 @@ public class SPHSimulation : MonoBehaviour
     [SerializeField] private float standardDensity;
     [SerializeField] private float kStiffness;
     [SerializeField] private float hSmoothingRadius;
+    [SerializeField] private float timeMultiplier = 1;
 
     [Header("Boundary")]
     [SerializeField] private Vector3 boundarySize = new Vector3(10f, 10f, 10f);
@@ -56,7 +57,7 @@ public class SPHSimulation : MonoBehaviour
         computeShader.SetVector("_BoundsMin", BoundaryMin);
         computeShader.SetVector("_BoundsMax", BoundaryMax);
         computeShader.SetFloat("_BoundaryDamping", boundaryDamping);
-        computeShader.SetFloat("_DeltaTime", Time.unscaledDeltaTime);
+        computeShader.SetFloat("_DeltaTime", Time.deltaTime * timeMultiplier);
         computeShader.SetFloat("_StandardDensity", standardDensity);
         computeShader.SetFloat("_kStiffness", kStiffness);
         computeShader.SetFloat("h",hSmoothingRadius);

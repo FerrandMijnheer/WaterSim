@@ -82,7 +82,7 @@ float calculateDensityAtParticle(int particleID)
 
 float calculatePressureAtParticleLinear(int particleID)
 {
-    return _kStiffness * (_Densities[particleID] - _StandardDensity);
+    return max(0.0, _kStiffness * (_Densities[particleID] - _StandardDensity));
 }
 
 float3 calculatePressureGradient(int particleID)
@@ -99,7 +99,7 @@ float3 calculatePressureGradient(int particleID)
         if (density <= 0.000001)
             continue;
 
-        float3 result = _Masses[j] * (_Pressures[j] / density)
+        float3 result = _Masses[j] * ((_Pressures[particleID] + _Pressures[j]) * 0.5 / density)
             * pressureWeighingFunctionGradient(displacement, h);
 
         total += result;
@@ -128,7 +128,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     float3 pressureForce = -pressureGradient;
     resultantForce += pressureForce;
 
-    float3 acceleration = resultantForce / mass;
+    float3 acceleration = resultantForce / _Densities[id.x];
     p.velocity += acceleration * _DeltaTime;
     p.position += p.velocity * _DeltaTime;
 
