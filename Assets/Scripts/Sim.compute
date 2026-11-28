@@ -8,7 +8,8 @@ struct Particle
     float3 velocity;
 };
 
-RWStructuredBuffer<Particle> _Particles;
+StructuredBuffer<Particle> _ParticlesRead;
+RWStructuredBuffer<Particle> _ParticlesWrite;
 StructuredBuffer<float> _Masses;
 RWStructuredBuffer<float> _Pressures;
 RWStructuredBuffer<float> _Densities;
@@ -52,25 +53,26 @@ float pressureWeighingFunctionDerivative(float r, float h)
 
 float3 pressureWeighingFunctionGradient(float3 displacement, float h)
 {
+    if (h <= 0.0)
+        return float3(0.0, 0.0, 0.0);
+
     float r = length(displacement);
 
-    if (r <= 0.000001 || r >= h || h <= 0)
-        return float3(0, 0, 0);
+    if (r <= 1e-6 || r >= h)
+        return float3(0.0, 0.0, 0.0);
 
-    float derivative = -(45.0 / (PI * pow(h, 6.0)))
-        * pow(h - r, 2.0);
-
-    return derivative * (displacement / r);
+    return pressureWeighingFunctionDerivative(r, h)
+        * (displacement / r);
 }
 
 float calculateDensityAtParticle(int particleID)
 {
     float total = 0.0f;
-    Particle i = _Particles[particleID];
+    Particle i = _ParticlesRead[particleID];
     for (int j = 0; j < _ParticleCount; j++)
     {
-        Particle jParticle = _Particles[j];
-        float displacement = length(i.position - jParticle.position);
+        Particle jParticle = _ParticlesRead[j];
+        float displacement = (i.position - jParticle.position);
         float r = length(displacement);
 
         float result = _Masses[j] * poly6WeighingFunction(r, h);
@@ -82,27 +84,35 @@ float calculateDensityAtParticle(int particleID)
 
 float calculatePressureAtParticleLinear(int particleID)
 {
-    return max(0.0, _kStiffness * (_Densities[particleID] - _StandardDensity));
+    float x = _kStiffness * (_Densities[particleID] - _StandardDensity);
+    return max(0.0, x);
+    return x;
 }
 
 float3 calculatePressureGradient(int particleID)
 {
     float3 total = float3(0, 0, 0);
-    Particle i = _Particles[particleID];
+
+    Particle particle = _ParticlesRead[particleID];
+
     for (int j = 0; j < _ParticleCount; j++)
     {
-        Particle jParticle = _Particles[j];
-        float3 displacement = i.position - jParticle.position;
+        Particle particle_j = _ParticlesRead[j];
 
         float density = _Densities[j];
 
         if (density <= 0.000001)
             continue;
 
-        float3 result = _Masses[j] * ((_Pressures[particleID] + _Pressures[j]) * 0.5 / density)
-            * pressureWeighingFunctionGradient(displacement, h);
+        float3 displacement = particle.position - particle_j.position;
 
-        total += result;
+        float3 gradient = pressureWeighingFunctionGradient(
+            displacement, h
+        );
+
+        total += _Masses[j]
+            * (_Pressures[j] / density)
+            * gradient;
     }
 
     return total;
@@ -113,26 +123,27 @@ void CSMain(uint3 id : SV_DispatchThreadID)
 {
     if (id.x >= _ParticleCount) return;
     
-    Particle p = _Particles[id.x];
+    Particle p = _ParticlesRead[id.x];
     float mass = _Masses[id.x];
+    float density = _Densities[id.x];
 
     float3 minBounds = _BoundsMin + _ParticleRadius;
     float3 maxBounds = _BoundsMax - _ParticleRadius;
 
     float3 resultantForce = float3(0, 0, 0);
 
-    float3 gravityForce = float3(0, -mass * g, 0);
+    float3 gravityForce = float3(0, -density * g, 0);
     resultantForce += gravityForce;
 
     float3 pressureGradient = calculatePressureGradient(id.x);
     float3 pressureForce = -pressureGradient;
     resultantForce += pressureForce;
 
-    float3 acceleration = resultantForce / _Densities[id.x];
+    float3 acceleration = resultantForce / density;
     p.velocity += acceleration * _DeltaTime;
     p.position += p.velocity * _DeltaTime;
 
-    // X axis
+    // X-axis
     if (p.position.x < minBounds.x)
     {
         p.position.x = minBounds.x;
@@ -168,7 +179,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         p.velocity.z = -abs(p.velocity.z) * _BoundaryDamping;
     }
 
-    _Particles[id.x] = p;
+    _ParticlesWrite[id.x] = p;
 }
 
 [numthreads(64, 1, 1)]
