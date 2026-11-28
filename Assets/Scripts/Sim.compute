@@ -25,7 +25,21 @@ float3 _BoundsMax;
 float _BoundaryDamping;
 float _ParticleRadius;
 
+float _nudgeDistance;
+
 float g;
+
+float _BoundaryStiffness;
+float _BoundaryRange;
+
+// This is not the way to fix clumping on edges, maybe emulate a density in the walls?
+//float3 calculateBoundaryAcceleration(float3 pos, float3 minB, float3 maxB)
+//{
+//    float3 penMin = max(0.0, _BoundaryRange - (pos - minB));
+//    float3 penMax = max(0.0, _BoundaryRange - (maxB - pos));
+//
+//    return _BoundaryStiffness * (penMin - penMax);
+//}
 
 float poly6WeighingFunction(float r, float h)
 {
@@ -51,18 +65,49 @@ float pressureWeighingFunctionDerivative(float r, float h)
     return -(45.0 / (PI * pow(h, 6.0))) * pow(h - r, 2.0);
 }
 
-float3 pressureWeighingFunctionGradient(float3 displacement, float h)
+// float3 pressureWeighingFunctionGradient(float3 displacement, float h)
+// {
+//     if (h <= 0.0)
+//         return float3(0.0, 0.0, 0.0);
+//
+//     float r = length(displacement);
+//
+//     if (r <= 1e-6 || r >= h)
+//         return float3(0.0, 0.0, 0.0);
+//
+//     return pressureWeighingFunctionDerivative(r, h)
+//         * (displacement / r);
+// }
+
+float wallDensity(float3 pos, float m)
 {
-    if (h <= 0.0)
-        return float3(0.0, 0.0, 0.0);
+    float3 dMin = max(pos - _BoundsMin, 0.0);
+    float3 dMax = max(_BoundsMax - pos, 0.0);
 
-    float r = length(displacement);
+    float total = 0.0;
+    total += poly6WeighingFunction(2.0 * dMin.x, h);
+    total += poly6WeighingFunction(2.0 * dMin.y, h);
+    total += poly6WeighingFunction(2.0 * dMin.z, h);
+    total += poly6WeighingFunction(2.0 * dMax.x, h);
+    total += poly6WeighingFunction(2.0 * dMax.y, h);
+    total += poly6WeighingFunction(2.0 * dMax.z, h);
+    return m * total;
+}
 
-    if (r <= 1e-6 || r >= h)
-        return float3(0.0, 0.0, 0.0);
+float3 wallForce(float3 pos, float m, float pressure, float density)
+{
+    float3 dMin = max(pos - _BoundsMin, 1e-4);
+    float3 dMax = max(_BoundsMax - pos, 1e-4);
+    float k = m * pressure / max(density, 1e-6);
 
-    return pressureWeighingFunctionDerivative(r, h)
-        * (displacement / r);
+    float3 f = float3(0, 0, 0);
+    f.x -= k * pressureWeighingFunctionDerivative(2.0 * dMin.x, h);
+    f.y -= k * pressureWeighingFunctionDerivative(2.0 * dMin.y, h);
+    f.z -= k * pressureWeighingFunctionDerivative(2.0 * dMin.z, h);
+    f.x += k * pressureWeighingFunctionDerivative(2.0 * dMax.x, h);
+    f.y += k * pressureWeighingFunctionDerivative(2.0 * dMax.y, h);
+    f.z += k * pressureWeighingFunctionDerivative(2.0 * dMax.z, h);
+    return f;
 }
 
 float calculateDensityAtParticle(int particleID)
@@ -72,13 +117,14 @@ float calculateDensityAtParticle(int particleID)
     for (int j = 0; j < _ParticleCount; j++)
     {
         Particle jParticle = _ParticlesRead[j];
-        float displacement = (i.position - jParticle.position);
+        float3 displacement = (i.position - jParticle.position);
         float r = length(displacement);
 
         float result = _Masses[j] * poly6WeighingFunction(r, h);
         total += result;
     }
-    
+
+    total += wallDensity(i.position, _Masses[particleID]);
     return total;
 }
 
@@ -86,54 +132,67 @@ float calculatePressureAtParticleLinear(int particleID)
 {
     float x = _kStiffness * (_Densities[particleID] - _StandardDensity);
     return max(0.0, x);
-    return x;
+    // return x;
 }
 
-float3 calculatePressureGradient(int particleID)
-{
-    float3 total = float3(0, 0, 0);
+float _Viscosity;
 
-    Particle particle = _ParticlesRead[particleID];
+float viscosityLaplacian(float r, float h)
+{
+    if (r >= h || h <= 0)
+        return 0;
+
+    return (45.0 / (PI * pow(h, 6.0))) * (h - r);
+}
+
+
+float3 calculateInteractionForce(int i)
+{
+    Particle pA = _ParticlesRead[i];
+    float pressure_i = _Pressures[i];
+
+    float3 pressureForce = float3(0, 0, 0);
+    float3 viscosityForce = float3(0, 0, 0);
 
     for (int j = 0; j < _ParticleCount; j++)
     {
-        // Skip self-interaction
-        if (j == particleID)
+        if (j == i)
             continue;
 
-        Particle particle_j = _ParticlesRead[j];
-
-        float density = _Densities[j];
-
-        if (density <= 0.000001)
+        Particle pB = _ParticlesRead[j];
+        float density_j = _Densities[j];
+        if (density_j <= 1e-6)
             continue;
 
-        float3 displacement = particle.position - particle_j.position;
-
-        float rSq = dot(displacement, displacement);
-
+        float3 d = pA.position - pB.position;
+        float rSq = dot(d, d);
         if (rSq >= h * h || rSq <= 1e-12)
             continue;
 
-        float r = sqrt(rSq);
+        float r = length(d);
+        if (r < _nudgeDistance)
+        {
+            _ParticlesWrite[j].position = pB.position + float3(0, _nudgeDistance, 0);
+        }
 
-        float3 gradient =
-            pressureWeighingFunctionDerivative(r, h)
-            * (displacement / r);
+        float sharedPressure = 0.5 * (pressure_i + _Pressures[j]);
 
-        total += _Masses[j]
-            * (_Pressures[j] / density)
-            * gradient;
+        pressureForce -= _Masses[j] * (sharedPressure / density_j)
+            * pressureWeighingFunctionDerivative(r, h) * (d / r);
+
+        viscosityForce += _Masses[j] * ((pB.velocity - pA.velocity) / density_j)
+            * viscosityLaplacian(r, h);
     }
 
-    return total;
+    pressureForce += wallForce(pA.position, _Masses[i], pressure_i, _Densities[i]);
+    return pressureForce + _Viscosity * viscosityForce;
 }
 
 [numthreads(64,1,1)]
 void CSMain(uint3 id : SV_DispatchThreadID)
 {
     if (id.x >= _ParticleCount) return;
-    
+
     Particle p = _ParticlesRead[id.x];
     float mass = _Masses[id.x];
     float density = _Densities[id.x];
@@ -145,12 +204,12 @@ void CSMain(uint3 id : SV_DispatchThreadID)
 
     float3 gravityForce = float3(0, -density * g, 0);
     resultantForce += gravityForce;
+    resultantForce += calculateInteractionForce(id.x);
 
-    float3 pressureGradient = calculatePressureGradient(id.x);
-    float3 pressureForce = -pressureGradient;
-    resultantForce += pressureForce;
+    float safeDensity = max(density, 1e-6);
 
-    float3 acceleration = resultantForce / density;
+    float3 acceleration = resultantForce / safeDensity;
+
     p.velocity += acceleration * _DeltaTime;
     p.position += p.velocity * _DeltaTime;
 

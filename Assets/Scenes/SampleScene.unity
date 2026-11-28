@@ -463,21 +463,30 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SPHSimulation
   computeShader: {fileID: 7200000, guid: cb2ac1720b64e874c9a14bb83d29b068, type: 3}
   particleCount: 8192
-  particleSpacing: 0.1
+  particleSpacing: 0.01
   logParticles: 0
   g: 9.81
-  standardDensity: 126
-  kStiffness: 1
-  hSmoothingRadius: 0.4
+  standardDensity: 380.7
+  kStiffness: 436.4
+  hSmoothingRadius: 0.43
   timeMultiplier: 1
-  simulationSubsteps: 8
-  mass: 8
-  boundarySize: {x: 5, y: 2, z: 2}
-  boundaryOffset: {x: 0, y: 1, z: 0}
-  boundaryDamping: 0.399
-  sphereMesh: {fileID: 10207, guid: 0000000000000000e000000000000000, type: 0}
+  viscosity: 10
+  dynamicDeltaTime: 1
+  nonDynamicDeltaTimeMS: 16
+  simulationSubsteps: 1
+  boundaryStiffness: 2000
+  boundaryRange: 0.2
+  mass: 1
+  maxLoggedParticles: 32
+  nudgeDistance: 0.000001
+  boundarySize: {x: 5.38, y: 3.8, z: 2.31}
+  boundaryOffset: {x: 0, y: 2.13, z: 0}
+  boundaryDamping: 1
+  sphereMesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
   particleMaterial: {fileID: 2100000, guid: 2238bc6dfe5f86e4c965e906860c41a7, type: 2}
   particleDiameter: 0.05
+  densityColorMin: 0.5
+  densityColorMax: 1.5
 --- !u!4 &1182129202
 Transform:
   m_ObjectHideFlags: 0
